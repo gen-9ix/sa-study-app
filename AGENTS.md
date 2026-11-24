@@ -92,6 +92,7 @@ A> 比喻（一行）          B> 重點（可多行）      M> 口訣      X> �
 2. `00_version.js`：`CONTENT_VERSION` 加 1，`CHANGELOG` 加一筆（app 會顯示更新通知）。
 3. `node tools/check.mjs -v` → 無 ERROR 後 `node tools/check.mjs --lock`。
 4. 第 6 節發佈。
+5. 有個排程任務「SA 新簡報檢查」（每週一、四 21:13）會比對課程頁 https://site.nasa.cs.nycu.edu.tw/sa/2026/course-content 。整理完新簡報後，把檔名加進該任務 prompt 的「已經整理進 app 的檔案」清單（用 update_trigger），否則它會一直通知。雲端工作區無法直接下載課程網站的 PDF，簡報要由使用者上傳。
 
 **改既有題目**：直接改文字、選項、解析。不要刪題；真的要廢一題，就把它改寫成同題型的另一題。
 
