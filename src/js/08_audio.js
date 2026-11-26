@@ -1,4 +1,5 @@
-const SFX={ctx:null,played:false,master:null,el:null,unlocked:false};
+const SFX={ctx:null,played:false,master:null,el:null,unlocked:false,stale:false};
+const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&'ontouchend' in document);
 function sfxMark(v){ SFX.played=v; }            // an action that makes its own sound sets this so the tap click is skipped
 function sfxSilence(){ if(SFX.el){ try{ SFX.el.pause(); }catch(e){} } }
 /* iPhone/iPad: Web Audio is silenced by the side Ring/Silent switch and stays suspended until it is started
@@ -13,19 +14,41 @@ function audioCtx(){
   if(SFX.ctx.state!=='running'){ try{ SFX.ctx.resume(); }catch(e){} }
   return SFX.ctx;
 }
+/* Audio session: only while the app's own background music is on do we take over the phone's audio
+   ("playback" + the silent <audio> loop). With it off we ask for "ambient", so music the user plays in
+   another app keeps going and our sound effects mix in on top (they then follow the Ring/Silent switch). */
+function audioSessionSync(){
+  const own=!!(S&&S.set&&S.set.bgm);
+  try{ if(navigator.audioSession) navigator.audioSession.type=own?'playback':'ambient'; }catch(e){}
+  if(!own&&SFX.el){ try{ SFX.el.pause(); }catch(e){} }
+  return own;
+}
+/* After the page was hidden, iOS leaves the AudioContext "interrupted" (or running but silent) and every
+   node built on it is dead. The first tap after coming back throws the old context away and builds a new one. */
+function resetAudio(){
+  BGM.on=false; clearInterval(BGM.timer); BM.on=false; clearInterval(BM.timer);
+  const old=SFX.ctx; SFX.ctx=null; SFX.master=null; SFX.unlocked=false; BGM.bus=null; BM.bus=null;
+  if(old){ try{ old.close(); }catch(e){} }
+}
 function unlockAudio(){
   if(!S||!S.set||!(S.set.snd||S.set.bgm||S.set.bbgm)) return;
-  try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){}
-  try{ if(!SFX.el){ const a=document.createElement('audio'); a.setAttribute('playsinline',''); a.setAttribute('x-webkit-airplay','deny'); a.loop=true; a.preload='auto'; a.src=silentWav(); SFX.el=a; }
-       if(SFX.el.paused){ const p=SFX.el.play(); if(p&&p.catch) p.catch(()=>{}); } }catch(e){}
+  if(SFX.stale){ SFX.stale=false; if(IOS||!SFX.ctx||SFX.ctx.state!=='running') resetAudio(); }
+  if(audioSessionSync()){
+    try{ if(!SFX.el){ const a=document.createElement('audio'); a.setAttribute('playsinline',''); a.setAttribute('x-webkit-airplay','deny'); a.loop=true; a.preload='auto'; a.src=silentWav(); SFX.el=a; }
+         if(SFX.el.paused){ const p=SFX.el.play(); if(p&&p.catch) p.catch(()=>{}); } }catch(e){}
+  }
   const c=audioCtx(); if(!c) return;
   if(!SFX.unlocked){ try{ const buf=c.createBuffer(1,1,22050), src=c.createBufferSource(); src.buffer=buf; src.connect(c.destination); src.start(0); }catch(e){} }
-  if(c.state==='running') SFX.unlocked=true;
-  if(S.set.bgm&&!BGM.on&&!BM.on&&!document.hidden&&!inBattle()) bgmStart();
-  musicSync();
+  if(c.state==='running'){ SFX.unlocked=true; musicSync(); }
+  else { const p=c.resume&&c.resume(); if(p&&p.then) p.then(()=>{ if(c===SFX.ctx&&c.state==='running'){ SFX.unlocked=true; musicSync(); } }).catch(()=>{}); }
 }
 ['pointerdown','touchend','keydown','click'].forEach(ev=>document.addEventListener(ev,unlockAudio,{capture:true,passive:true}));
-document.addEventListener('visibilitychange',()=>{ if(document.hidden){ bgmStop(); bossMusicStop(true); if(SFX.el){ try{ SFX.el.pause(); }catch(e){} } } });
+function onAudioHidden(){ bgmStop(); bossMusicStop(true); if(SFX.el){ try{ SFX.el.pause(); }catch(e){} } if(SFX.ctx) SFX.stale=true; }
+// coming back: browsers that allow it resume right away; iOS waits for the next tap (unlockAudio above)
+function onAudioVisible(){ const c=SFX.ctx; if(!c||!S||!S.set) return; audioSessionSync();
+  const p=c.resume&&c.resume(); if(p&&p.then) p.then(()=>{ if(c===SFX.ctx&&c.state==='running'&&!document.hidden&&!IOS){ SFX.stale=false; musicSync(); } }).catch(()=>{}); }
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) onAudioHidden(); else onAudioVisible(); });
+window.addEventListener('pagehide',onAudioHidden); window.addEventListener('pageshow',e=>{ if(e.persisted) onAudioVisible(); });
 
 /* Background music: a slow generative ambient piece, synthesised live (no audio files).
    Soft detuned pads through a low-pass filter and a generated reverb, a quiet bass, and sparse
@@ -79,7 +102,7 @@ function bgmStop(){
   const c=SFX.ctx; if(c&&BGM.bus){ BGM.bus.gain.cancelScheduledValues(c.currentTime); BGM.bus.gain.setValueAtTime(Math.max(0.0001,BGM.bus.gain.value),c.currentTime); BGM.bus.gain.exponentialRampToValueAtTime(0.0001,c.currentTime+1.2); }
 }
 function bgmVolume(){ const c=SFX.ctx; if(c&&BGM.on&&BGM.bus){ BGM.bus.gain.cancelScheduledValues(c.currentTime); BGM.bus.gain.setTargetAtTime(BGM_VOL[S.set.bgmv||2],c.currentTime,0.4); } }
-document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&BGM.on&&!/INPUT|TEXTAREA/.test(e.target.tagName)){ S.set.bgm=0; S.set.t=now(); save(); bgmStop(); render(); } });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&BGM.on&&!/INPUT|TEXTAREA/.test(e.target.tagName)){ S.set.bgm=0; S.set.t=now(); save(); audioSessionSync(); bgmStop(); render(); } });
 
 /* Boss battle music: a short generative chiptune loop in D minor (i–VI–VII–V), synthesised live.
    Pulse bass, a 16th-note arpeggio, soft drums and an 8-bar lead that rests every other pass.

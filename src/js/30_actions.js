@@ -117,7 +117,7 @@ const ACT={
   examrun:d=>{ const g=examGroups().find(x=>x[0]===d.tab); const pool=g[1].slice().sort((a,b)=>qMastery(a.id)-qMastery(b.id)+ (Math.random()-.5)*0.3); startRun(pool.slice(0,5).map(q=>({t:'q',id:q.id})),{mode:'exam'}); },
   weakrun:()=>{ const items=[]; for(const w of weakCards(10)){ for(const q of w.c.q.filter(q=>seen(q.id)).sort((a,b)=>qMastery(a.id)-qMastery(b.id)).slice(0,2)) items.push({t:'q',id:q.id}); } startRun(shuffle(items).slice(0,S.set.size),{mode:'weak'}); },
   set:d=>{ S.set[d.k]=+d.val; S.set.t=now(); save(); if(d.k==='bgmv'){ bgmVolume(); bmVolume(); } render(); },
-  togglebgm:()=>{ S.set.bgm=S.set.bgm?0:1; S.set.t=now(); save(); if(S.set.bgm){ unlockAudio(); bgmStart(); toast(icon('note')+' 背景音樂開啟，再點一次或按 Esc 可關閉',2200); } else bgmStop(); sfxMark(true); render(); },
+  togglebgm:()=>{ S.set.bgm=S.set.bgm?0:1; S.set.t=now(); save(); audioSessionSync(); if(S.set.bgm){ unlockAudio(); bgmStart(); toast(icon('note')+' 背景音樂開啟，再點一次或按 Esc 可關閉',2200); } else bgmStop(); sfxMark(true); render(); },
   togglebbgm:()=>{ S.set.bbgm=S.set.bbgm?0:1; S.set.t=now(); save(); if(S.set.bbgm){ unlockAudio(); toast(icon('sword')+' 魔王戰音樂開啟',1800); } else bossMusicStop(true); sfxMark(true); render(); },
   togglesnd:()=>{ S.set.snd=S.set.snd?0:1; S.set.t=now(); save(); if(S.set.snd){ unlockAudio(); sfx('coin'); } else sfxSilence(); render(); },
   pet:d=>{ if(!PETS[d.p]) return; S.set.pet=d.p; S.set.t=now(); save(); sfx('pet'); render(); toast(PETS[d.p].name+'：請多指教！'); },

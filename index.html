@@ -11820,7 +11820,8 @@ function tipHTML(x){
   return `<span class="tiphead"><span class="tipk">${esc(x.pre)}</span><span>·</span>${chTag(x.c.ch)}<span>${md(x.c.t)}</span></span>${md(x.t)}${x.kao?' '+x.kao:''}<button class="tiplink" data-act="card" data-c="${x.c.id}">看這張卡 ${icon('right')}</button>${HOMETIP.n<=2?'<span class="hint">再點一下換一個</span>':''}`;
 }
 /* 8-bit style sound effects, synthesised with WebAudio (no files) */
-const SFX={ctx:null,played:false,master:null,el:null,unlocked:false};
+const SFX={ctx:null,played:false,master:null,el:null,unlocked:false,stale:false};
+const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&'ontouchend' in document);
 function sfxMark(v){ SFX.played=v; }            // an action that makes its own sound sets this so the tap click is skipped
 function sfxSilence(){ if(SFX.el){ try{ SFX.el.pause(); }catch(e){} } }
 /* iPhone/iPad: Web Audio is silenced by the side Ring/Silent switch and stays suspended until it is started
@@ -11835,19 +11836,41 @@ function audioCtx(){
   if(SFX.ctx.state!=='running'){ try{ SFX.ctx.resume(); }catch(e){} }
   return SFX.ctx;
 }
+/* Audio session: only while the app's own background music is on do we take over the phone's audio
+   ("playback" + the silent <audio> loop). With it off we ask for "ambient", so music the user plays in
+   another app keeps going and our sound effects mix in on top (they then follow the Ring/Silent switch). */
+function audioSessionSync(){
+  const own=!!(S&&S.set&&S.set.bgm);
+  try{ if(navigator.audioSession) navigator.audioSession.type=own?'playback':'ambient'; }catch(e){}
+  if(!own&&SFX.el){ try{ SFX.el.pause(); }catch(e){} }
+  return own;
+}
+/* After the page was hidden, iOS leaves the AudioContext "interrupted" (or running but silent) and every
+   node built on it is dead. The first tap after coming back throws the old context away and builds a new one. */
+function resetAudio(){
+  BGM.on=false; clearInterval(BGM.timer); BM.on=false; clearInterval(BM.timer);
+  const old=SFX.ctx; SFX.ctx=null; SFX.master=null; SFX.unlocked=false; BGM.bus=null; BM.bus=null;
+  if(old){ try{ old.close(); }catch(e){} }
+}
 function unlockAudio(){
   if(!S||!S.set||!(S.set.snd||S.set.bgm||S.set.bbgm)) return;
-  try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){}
-  try{ if(!SFX.el){ const a=document.createElement('audio'); a.setAttribute('playsinline',''); a.setAttribute('x-webkit-airplay','deny'); a.loop=true; a.preload='auto'; a.src=silentWav(); SFX.el=a; }
-       if(SFX.el.paused){ const p=SFX.el.play(); if(p&&p.catch) p.catch(()=>{}); } }catch(e){}
+  if(SFX.stale){ SFX.stale=false; if(IOS||!SFX.ctx||SFX.ctx.state!=='running') resetAudio(); }
+  if(audioSessionSync()){
+    try{ if(!SFX.el){ const a=document.createElement('audio'); a.setAttribute('playsinline',''); a.setAttribute('x-webkit-airplay','deny'); a.loop=true; a.preload='auto'; a.src=silentWav(); SFX.el=a; }
+         if(SFX.el.paused){ const p=SFX.el.play(); if(p&&p.catch) p.catch(()=>{}); } }catch(e){}
+  }
   const c=audioCtx(); if(!c) return;
   if(!SFX.unlocked){ try{ const buf=c.createBuffer(1,1,22050), src=c.createBufferSource(); src.buffer=buf; src.connect(c.destination); src.start(0); }catch(e){} }
-  if(c.state==='running') SFX.unlocked=true;
-  if(S.set.bgm&&!BGM.on&&!BM.on&&!document.hidden&&!inBattle()) bgmStart();
-  musicSync();
+  if(c.state==='running'){ SFX.unlocked=true; musicSync(); }
+  else { const p=c.resume&&c.resume(); if(p&&p.then) p.then(()=>{ if(c===SFX.ctx&&c.state==='running'){ SFX.unlocked=true; musicSync(); } }).catch(()=>{}); }
 }
 ['pointerdown','touchend','keydown','click'].forEach(ev=>document.addEventListener(ev,unlockAudio,{capture:true,passive:true}));
-document.addEventListener('visibilitychange',()=>{ if(document.hidden){ bgmStop(); bossMusicStop(true); if(SFX.el){ try{ SFX.el.pause(); }catch(e){} } } });
+function onAudioHidden(){ bgmStop(); bossMusicStop(true); if(SFX.el){ try{ SFX.el.pause(); }catch(e){} } if(SFX.ctx) SFX.stale=true; }
+// coming back: browsers that allow it resume right away; iOS waits for the next tap (unlockAudio above)
+function onAudioVisible(){ const c=SFX.ctx; if(!c||!S||!S.set) return; audioSessionSync();
+  const p=c.resume&&c.resume(); if(p&&p.then) p.then(()=>{ if(c===SFX.ctx&&c.state==='running'&&!document.hidden&&!IOS){ SFX.stale=false; musicSync(); } }).catch(()=>{}); }
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) onAudioHidden(); else onAudioVisible(); });
+window.addEventListener('pagehide',onAudioHidden); window.addEventListener('pageshow',e=>{ if(e.persisted) onAudioVisible(); });
 
 /* Background music: a slow generative ambient piece, synthesised live (no audio files).
    Soft detuned pads through a low-pass filter and a generated reverb, a quiet bass, and sparse
@@ -11901,7 +11924,7 @@ function bgmStop(){
   const c=SFX.ctx; if(c&&BGM.bus){ BGM.bus.gain.cancelScheduledValues(c.currentTime); BGM.bus.gain.setValueAtTime(Math.max(0.0001,BGM.bus.gain.value),c.currentTime); BGM.bus.gain.exponentialRampToValueAtTime(0.0001,c.currentTime+1.2); }
 }
 function bgmVolume(){ const c=SFX.ctx; if(c&&BGM.on&&BGM.bus){ BGM.bus.gain.cancelScheduledValues(c.currentTime); BGM.bus.gain.setTargetAtTime(BGM_VOL[S.set.bgmv||2],c.currentTime,0.4); } }
-document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&BGM.on&&!/INPUT|TEXTAREA/.test(e.target.tagName)){ S.set.bgm=0; S.set.t=now(); save(); bgmStop(); render(); } });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&BGM.on&&!/INPUT|TEXTAREA/.test(e.target.tagName)){ S.set.bgm=0; S.set.t=now(); save(); audioSessionSync(); bgmStop(); render(); } });
 
 /* Boss battle music: a short generative chiptune loop in D minor (i–VI–VII–V), synthesised live.
    Pulse bass, a 16th-note arpeggio, soft drums and an 8-bar lead that rests every other pass.
@@ -12488,7 +12511,7 @@ VIEWS.settings=()=>{
   <div class="card"><div class="row">${avHTML(curProf()||{},'sm')}<h2 class="h2 grow">帳號：${esc((curProf()||{}).name||'')}</h2></div><div class="row wrap mt-sm"><button class="btn sm pri" data-act="go" data-v="account">${icon('pencil')} 帳戶設定</button><button class="btn sm" data-act="who">切換 / 新增帳號</button><button class="btn sm danger" data-act="profdel">刪除此帳號</button></div></div>
   <div class="card row"><div class="grow"><div class="h2">夥伴：${PETS[curPet()].name}</div><div class="small muted">隨時可換，成長階段不會歸零</div></div><button class="btn sm" data-act="go" data-v="pets">更換</button></div>
   <div class="card row"><div class="grow"><div class="h2">音效</div><div class="small muted">8-bit 風格的小音效。沒聲音的話，先調高媒體音量再點一下「開啟」試聽</div></div><button class="btn sm ${s.snd?'pri':''}" data-act="togglesnd">${s.snd?'開啟':'關閉'}</button></div>
-  <div class="card"><div class="row"><div class="grow"><div class="h2">背景音樂</div><div class="small muted">慢速的環境音樂，即時合成，每段和弦上的鈴聲都隨機。切到別的 app 會自動停</div></div><button class="btn sm ${s.bgm?'pri':''}" data-act="togglebgm" aria-pressed="${!!s.bgm}">${s.bgm?'開啟':'關閉'}</button></div><div class="row mt-sm"><div class="grow"><div class="h2">魔王戰音樂</div><div class="small muted">進入魔王戰才會響，緊張一點的 8-bit 戰鬥曲。魔王剩 3 格血時會加快</div></div><button class="btn sm ${s.bbgm?'pri':''}" data-act="togglebbgm" aria-pressed="${!!s.bbgm}">${s.bbgm?'開啟':'關閉'}</button></div>${(s.bgm||s.bbgm)?`<div class="small muted" style="margin:var(--space-sm) 0 var(--space-xs)">音量</div>${seg('bgmv',[1,2,3],v=>['','小','中','大'][v])}`:''}</div>
+  <div class="card"><div class="row"><div class="grow"><div class="h2">背景音樂</div><div class="small muted">慢速的環境音樂，即時合成，每段和弦上的鈴聲都隨機。切到別的 app 會暫停，回來點一下畫面就接著播。想聽自己的音樂就關掉它，外部音樂不會再被打斷</div></div><button class="btn sm ${s.bgm?'pri':''}" data-act="togglebgm" aria-pressed="${!!s.bgm}">${s.bgm?'開啟':'關閉'}</button></div><div class="row mt-sm"><div class="grow"><div class="h2">魔王戰音樂</div><div class="small muted">進入魔王戰才會響，緊張一點的 8-bit 戰鬥曲。魔王剩 3 格血時會加快</div></div><button class="btn sm ${s.bbgm?'pri':''}" data-act="togglebbgm" aria-pressed="${!!s.bbgm}">${s.bbgm?'開啟':'關閉'}</button></div>${(s.bgm||s.bbgm)?`<div class="small muted" style="margin:var(--space-sm) 0 var(--space-xs)">音量</div>${seg('bgmv',[1,2,3],v=>['','小','中','大'][v])}`:''}</div>
   <div class="card"><div class="h2">每日目標</div><div class="small muted" style="margin:var(--space-2xs) 0 var(--space-sm)">答到這個題數就算今天打卡。目標小一點，比較容易天天做到</div>${seg('goal',[10,20,30,50],v=>v+' 題')}</div>
   <div class="card"><div class="h2">專項練習每回合題數</div><div class="small muted" style="margin:var(--space-2xs) 0 var(--space-sm)">工具箱裡各模式一回合的長度</div>${seg('size',[5,10,15,20])}</div>
   <div class="card"><div class="h2">新卡的出現順序</div><div class="small muted" style="margin:var(--space-2xs) 0 var(--space-sm)">${(s.mix??1)?'各章輪流：每章都會先碰到重點，穿插著學記得比較久':'照章節順序：一章學完才換下一章，比較有連貫感'}。兩種都會把考古題考過的卡往前排，章節地圖設的「主線」也一樣優先</div><div class="seg">${[[1,'各章輪流'],[0,'照章節順序']].map(([v,l])=>`<button class="${(s.mix??1)===v?'on':''}" aria-pressed="${(s.mix??1)===v}" data-act="set" data-k="mix" data-val="${v}">${l}</button>`).join('')}</div></div>
@@ -13204,7 +13227,7 @@ const ACT={
   examrun:d=>{ const g=examGroups().find(x=>x[0]===d.tab); const pool=g[1].slice().sort((a,b)=>qMastery(a.id)-qMastery(b.id)+ (Math.random()-.5)*0.3); startRun(pool.slice(0,5).map(q=>({t:'q',id:q.id})),{mode:'exam'}); },
   weakrun:()=>{ const items=[]; for(const w of weakCards(10)){ for(const q of w.c.q.filter(q=>seen(q.id)).sort((a,b)=>qMastery(a.id)-qMastery(b.id)).slice(0,2)) items.push({t:'q',id:q.id}); } startRun(shuffle(items).slice(0,S.set.size),{mode:'weak'}); },
   set:d=>{ S.set[d.k]=+d.val; S.set.t=now(); save(); if(d.k==='bgmv'){ bgmVolume(); bmVolume(); } render(); },
-  togglebgm:()=>{ S.set.bgm=S.set.bgm?0:1; S.set.t=now(); save(); if(S.set.bgm){ unlockAudio(); bgmStart(); toast(icon('note')+' 背景音樂開啟，再點一次或按 Esc 可關閉',2200); } else bgmStop(); sfxMark(true); render(); },
+  togglebgm:()=>{ S.set.bgm=S.set.bgm?0:1; S.set.t=now(); save(); audioSessionSync(); if(S.set.bgm){ unlockAudio(); bgmStart(); toast(icon('note')+' 背景音樂開啟，再點一次或按 Esc 可關閉',2200); } else bgmStop(); sfxMark(true); render(); },
   togglebbgm:()=>{ S.set.bbgm=S.set.bbgm?0:1; S.set.t=now(); save(); if(S.set.bbgm){ unlockAudio(); toast(icon('sword')+' 魔王戰音樂開啟',1800); } else bossMusicStop(true); sfxMark(true); render(); },
   togglesnd:()=>{ S.set.snd=S.set.snd?0:1; S.set.t=now(); save(); if(S.set.snd){ unlockAudio(); sfx('coin'); } else sfxSilence(); render(); },
   pet:d=>{ if(!PETS[d.p]) return; S.set.pet=d.p; S.set.t=now(); save(); sfx('pet'); render(); toast(PETS[d.p].name+'：請多指教！'); },
