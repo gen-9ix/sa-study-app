@@ -55,6 +55,7 @@ VIEWS.home=()=>{
     <button class="mi" data-act="go" data-v="bosses">${icon('sword')}<span class="grow"><span class="t">魔王戰</span><span class="d">每章一隻魔王，答對就攻擊</span></span><span class="r">${CH.filter(ch=>bossRec(ch.id)?.w).length}/${CH.length}</span></button>
     <button class="mi" data-act="go" data-v="room">${icon('box')}<span class="grow"><span class="t">夥伴小房間</span><span class="d">每章解鎖一件家具，佈置${PETS[curPet()].name}的房間</span></span><span class="r">${ROOM_ITEMS.filter(roomUnlocked).length}/${ROOM_ITEMS.length}</span></button>
     <button class="mi" data-act="go" data-v="map">${icon('map')}<span class="grow"><span class="t">章節地圖</span><span class="d">照章節學新觀念、看全部筆記</span></span><span class="r">${pct(mAll)}%</span></button>
+    <button class="mi" data-act="newonly">${icon('spark')}<span class="grow"><span class="t">只學新卡</span><span class="d">不夾複習題，一路學新觀念</span></span><span class="r">剩 ${newCardsLeft()} 張</span></button>
     <button class="mi" data-act="go" data-v="flashpick">${icon('cards')}<span class="grow"><span class="t">快閃卡</span><span class="d">翻卡回想比喻與重點</span></span></button>
     <button class="mi" data-act="go" data-v="termpick">${icon('term')}<span class="grow"><span class="t">終端機特訓</span><span class="d">把指令親手打出來</span></span></button>
     <button class="mi" data-act="blitz">${icon('bolt')}<span class="grow"><span class="t">60 秒閃電戰</span><span class="d">連擊加倍，快問快答</span></span><span class="r">最高 ${S.best.blitz||0}</span></button>

@@ -12,8 +12,25 @@ function startFeed(){
   RUN={items:[],pos:0,active:true,meta:{mode:'feed'},res:[],xp:0,startT:now(),newCards:0,requeued:{},st:{t0:now()},endless:true,used:new Map(),recalled:new Set(),batch:0,combo:0,sinceChest:0};
   STACK.length=0; STACK.push({name:'home'}); VIEW={name:'run'}; window.scrollTo(0,0); render();
 }
+/* 只學新卡：和主畫面一樣是無限串流，但只出還沒學過的卡（觀念卡 + 它的前幾題），不夾複習題。
+   答錯的題仍會在幾題後再出一次（剛學的東西當場鞏固），學完全部新卡就結束。 */
+function startNewOnly(){
+  if(!newObjLeft()){ toast('新卡都學完了，接下來交給複習就好 (・ω・)'); return; }
+  startFeed(); RUN.newOnly=true; RUN.meta={mode:'newonly'}; render();
+}
+// new questions other than written answers (those stay with the daily short-answer slot)
+const newObjLeft=()=>nextNewQs(999).some(L=>L.qs.some(q=>q.k!=='sa'));
+function newCardsLeft(){ return CLIST.filter(c=>c.q.some(q=>q.k!=='sa'&&!seen(q.id))&&!cardStarted(c)).length; }
+function feedFillNew(){
+  const R=RUN, out=[], ids=new Set(R.items.map(x=>x.id));
+  for(const L of nextNewQs(12)){ if(out.length>=8) break; const qs=L.qs.filter(q=>!ids.has(q.id)&&q.k!=='sa'); if(!qs.length) continue;
+    if(!cardStarted(L.card)&&!R.items.some(x=>x.t==='learn'&&x.c===L.card.id)) out.push({t:'learn',c:L.card.id});
+    for(const q of qs){ out.push({t:'q',id:q.id,nw:1}); ids.add(q.id); } }
+  if(!out.length){ R.endless=false; toast('新卡都學完了 (・ω・)',2200); return; }
+  R.batch++; R.items.push(...out);
+}
 function feedFill(){
-  const R=RUN, out=[];
+  const R=RUN, out=[]; if(R.newOnly) return feedFillNew();
   // 'used' only blocks repeats within the last 12 items, so lapses can come back later in a long session
   const used={has:id=>R.used.has(id)&&(R.items.length+out.length-R.used.get(id))<18, add:id=>R.used.set(id,R.items.length+out.length), clear:()=>R.used.clear()};
   const due=dueList(q=>!used.has(q.id));
@@ -84,7 +101,7 @@ VIEWS.run=()=>{
   let head;
   if(R.boss){ head=battleHead(R); }
   else if(R.endless){ const D=S.days[today()]||{n:0}, g=S.set.goal;
-    head=`<div class="topbar"><button class="back" data-act="hub" aria-label="回主頁">${icon('menu')}</button><div class="grow"><div class="bar"><i style="--v:${Math.min(1,D.n/g).toFixed(3)}"></i></div><div class="tiny muted mt-2xs">${D.n>=g?'今日目標達成，加碼 '+(D.n-g)+' 題':'今日 '+D.n+' / '+g}</div></div>${R.combo>=2?`<span class="combo">連對 ${R.combo}</span>`:''}<span class="chip y" aria-label="連續 ${streak()} 天">${icon('flame')} ${streak()}</span></div>`;
+    head=`<div class="topbar"><button class="back" data-act="hub" aria-label="回主頁">${icon('menu')}</button><div class="grow"><div class="bar"><i style="--v:${Math.min(1,D.n/g).toFixed(3)}"></i></div><div class="tiny muted mt-2xs">${D.n>=g?'今日目標達成，加碼 '+(D.n-g)+' 題':'今日 '+D.n+' / '+g}</div></div>${R.combo>=2?`<span class="combo">連對 ${R.combo}</span>`:''}${R.newOnly?`<span class="chip">只學新卡</span>`:`<span class="chip y" aria-label="連續 ${streak()} 天">${icon('flame')} ${streak()}</span>`}</div>`;
   } else {
     const dots=R.items.map((x,i)=>`<i class="${i<R.pos?(R.res[i]===0?'bad':'done'):i===R.pos?'cur':''}"></i>`).join('');
     head=`<div class="topbar"><button class="back" data-act="back" aria-label="離開">${icon('x')}</button><div class="prog" aria-label="第 ${R.pos+1} 題，共 ${R.items.length} 題">${dots}</div><span class="combo small">+${R.xp}</span></div>`;
