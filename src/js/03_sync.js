@@ -115,7 +115,7 @@ async function attachProfile(){
 }
 function refreshAfterRemote(){
   if(!BOOT.done) return;                       // boot will start the feed with the merged data
-  if(RUN&&RUN.endless){ if(!RUN.st.done&&!($('#ans')?.value)) startFeed(); return; }   // rebuild an untouched feed
+  if(RUN&&RUN.endless){ if(!RUN.st.done&&!($('#ans')?.value)) startFeed(RUN.newOnly); return; }   // rebuild an untouched feed
   if(!BUSY()) render();
 }
 const BOOT={done:false,timer:null};

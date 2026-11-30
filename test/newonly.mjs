@@ -5,7 +5,7 @@ await p.goto(process.env.SA_URL); await p.waitForTimeout(600);
 await p.fill('#pname','新'); await p.click('[data-act=profnew]'); await p.waitForTimeout(300);
 const r = await p.evaluate(()=>{ const out={};
   // learn a few cards first so reviews are due
-  const first=CLIST.slice(0,4); for(const c of first) for(const q of c.q) grade(q.id,2);
+  const first=CLIST.slice(0,4); for(const c of first) for(const q of c.q){ grade(q.id,2); S.q[q.id].d=now()-DAY; }
   save(); home(); out.menu=!!document.querySelector('[data-act=newonly]') && /剩 \d+ 張/.test(document.body.textContent);
   const before=newCardsLeft();
   ACT.newonly(); out.chip=/只學新卡/.test(document.querySelector('.topbar').textContent);
@@ -18,6 +18,8 @@ const r = await p.evaluate(()=>{ const out={};
     const q=Q[it.id]; const st=RUN.st;
     if(q.k==='mc') ACT.mc({i:q.a}); else if(q.k==='tf') ACT.tf({v:q.a?'1':'0'}); else { answer(2,true); }
     ACT.next(); }
+  // a sync pull rebuilds the stream: it must stay in new-only mode
+  RUN.st={t0:now()}; startFeed(RUN.newOnly); out.keepsMode=RUN.newOnly&&RUN.items.every(x=>x.t!=='q'||!seenBefore.has(x.id));
   out.noReviews=reviews===0; out.learned=learns>=3&&qs>=8; out.fewer=newCardsLeft()<before;
   // when nothing new is left the mode ends instead of falling back to reviews
   for(const c of CLIST) for(const q of c.q) if(!seen(q.id)) grade(q.id,2);
